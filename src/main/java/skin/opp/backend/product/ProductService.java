@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import skin.opp.backend.product.ProductDtos.Category;
 import skin.opp.backend.product.ProductDtos.Ingredient;
+import skin.opp.backend.product.ProductDtos.IngredientFit;
 import skin.opp.backend.product.ProductDtos.MyProductKind;
 import skin.opp.backend.product.ProductDtos.MyProductView;
 import skin.opp.backend.product.ProductDtos.PriceRange;
@@ -29,6 +30,8 @@ public class ProductService {
     /** 이보다 큰 페이지 번호는 거절한다(오프셋 곱셈이 int를 넘지 않게) */
     static final int MAX_PAGE = 1000;
     static final int MAX_QUERY_LENGTH = 50;
+    /** 제품 상세 "주요 성분"에 보여 주는 최대 개수 */
+    static final int MAX_KEY_INGREDIENTS = 15;
 
     /** 제품 카드 열 (:u = 사용자). 추천 서비스도 같이 쓴다. */
     static final String SUMMARY_COLUMNS = """
@@ -124,7 +127,7 @@ public class ProductService {
                         rs.getString("summary"), rs.getString("recommendation"),
                         strings(rs.getArray("skin_fits")).stream().map(SkinFit::valueOf).toList(),
                         strings(rs.getArray("features")),
-                        ingredients(productId), rs.getString("full_ingredients"), rs.getString("image_url"),
+                        keyIngredients(userId, productId), rs.getString("full_ingredients"), rs.getString("image_url"),
                         rs.getBoolean("interested"), rs.getBoolean("owned")))
                 .optional()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "제품을 찾을 수 없어요."));
@@ -162,10 +165,24 @@ public class ProductService {
                 .param("u", userId).param("p", productId).param("k", kind.name()).update();
     }
 
-    private List<Ingredient> ingredients(long productId) {
-        return jdbc.sql("SELECT name_ko, inci FROM product_ingredients WHERE product_id = :id ORDER BY sort_order")
+    /**
+     * 주요 성분: 내 피부 유형·리포트·등록한 주의 성분과 맞춰 잘 안 맞는 성분 → 잘 맞는 성분 순으로 먼저 담고,
+     * 남는 자리는 제품의 앞쪽 성분으로 채워 최대 {@link #MAX_KEY_INGREDIENTS}개만 준다. 같은 구분 안에서는 성분 순서를 따른다.
+     */
+    private List<Ingredient> keyIngredients(long userId, long productId) {
+        List<MatchScorer.ProductIngredient> all = jdbc.sql(
+                        "SELECT name_ko, inci FROM product_ingredients WHERE product_id = :id ORDER BY sort_order")
                 .param("id", productId)
-                .query((rs, n) -> new Ingredient(rs.getString("name_ko"), rs.getString("inci"))).list();
+                .query((rs, n) -> new MatchScorer.ProductIngredient(rs.getString("name_ko"), rs.getString("inci"))).list();
+        List<MatchScorer.Fit> fits = recommendations.fits(all, recommendations.profile(userId, null));
+        List<Ingredient> out = new ArrayList<>();
+        for (IngredientFit want : List.of(IngredientFit.CAUTION, IngredientFit.GOOD, IngredientFit.NEUTRAL)) {
+            for (int i = 0; i < all.size() && out.size() < MAX_KEY_INGREDIENTS; i++) {
+                if (fits.get(i).fit() != want) continue;
+                out.add(new Ingredient(all.get(i).nameKo(), all.get(i).inci(), want, fits.get(i).reason()));
+            }
+        }
+        return out;
     }
 
     static ProductSummary summary(ResultSet rs) throws SQLException {

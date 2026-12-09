@@ -85,6 +85,10 @@ public class RecommendationService {
         return new Profile(profile.baumann(userId), recommended, cautions, profile.alerts(userId));
     }
 
+    List<MatchScorer.Fit> fits(List<ProductIngredient> ingredients, Profile p) {
+        return scorer.fits(ingredients, p);
+    }
+
     /** 주어진 제품들의 점수 (제품 id → 결과). 주요 성분이 없는 제품도 결과가 있다. */
     Map<Long, Result> score(Profile p, Collection<Long> productIds) {
         Map<Long, List<ProductIngredient>> ingredients = new HashMap<>();

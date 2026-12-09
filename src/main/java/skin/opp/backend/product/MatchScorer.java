@@ -173,6 +173,55 @@ public final class MatchScorer {
                 reasons.stream().distinct().limit(MAX_REASONS).toList(), cautions.stream().distinct().toList());
     }
 
+    /** 성분 하나의 궁합. reason은 NEUTRAL이면 null */
+    public record Fit(ProductDtos.IngredientFit fit, String reason) {
+        static final Fit NEUTRAL = new Fit(ProductDtos.IngredientFit.NEUTRAL, null);
+    }
+
+    /**
+     * 제품 성분 각각이 이 사람에게 잘 맞는지(GOOD)/잘 안 맞는지(CAUTION)를 같은 규칙으로 가린다(결과는 입력 순서 그대로).
+     * GOOD = 내 유형 글자의 도움 성분, 리포트 추천 성분. CAUTION = 내 유형 글자의 주의 성분,
+     * 리포트 주의 성분 묶음, 등록한 주의 성분. 둘 다 해당하면 CAUTION이 이긴다.
+     */
+    public List<Fit> fits(List<ProductIngredient> ingredients, Profile profile) {
+        List<String> incis = ingredients.stream().map(i -> normalize(i.inci())).toList();
+        Fit[] out = new Fit[ingredients.size()];
+        Set<String> letters = letters(profile.baumann());
+        for (Rule rule : rules.all()) {
+            if (!letters.contains(String.valueOf(rule.letter()))) continue;
+            int i = incis.indexOf(rule.inci());
+            if (i < 0) continue;
+            ProductDtos.IngredientFit kind = rule.kind() == Kind.HELP ? ProductDtos.IngredientFit.GOOD : ProductDtos.IngredientFit.CAUTION;
+            if (out[i] == null || (kind == ProductDtos.IngredientFit.CAUTION && out[i].fit() == ProductDtos.IngredientFit.GOOD)) {
+                out[i] = new Fit(kind, rule.reason());
+            }
+        }
+        for (Recommended r : profile.recommended()) {
+            int i = incis.indexOf(normalize(r.inci()));
+            if (i >= 0 && out[i] == null) out[i] = new Fit(ProductDtos.IngredientFit.GOOD, "리포트 추천 성분");
+        }
+        for (Caution c : profile.reportCautions()) {
+            for (CautionGroup group : CAUTION_GROUPS) {
+                if (!group.covers(c)) continue;
+                int limit = group.highOnly() ? Math.min(HIGH_CONTENT_RANGE, incis.size()) : incis.size();
+                for (int i = 0; i < limit; i++) {
+                    if (group.inci().test(incis.get(i))) out[i] = new Fit(ProductDtos.IngredientFit.CAUTION, "리포트에서 주의가 필요하다고 한 성분");
+                }
+            }
+        }
+        for (String alert : profile.alerts()) {
+            String a = normalize(alert);
+            for (int i = 0; i < ingredients.size(); i++) {
+                if (a.equals(normalize(ingredients.get(i).nameKo())) || a.equals(incis.get(i))) {
+                    out[i] = new Fit(ProductDtos.IngredientFit.CAUTION, "등록한 주의 성분");
+                }
+            }
+        }
+        List<Fit> result = new ArrayList<>();
+        for (Fit f : out) result.add(f == null ? Fit.NEUTRAL : f);
+        return result;
+    }
+
     /** 앞쪽 성분일수록 큰 가중치: 1/log2(i+2) */
     static double weight(int i) {
         return 1 / (Math.log(i + 2) / Math.log(2));

@@ -167,4 +167,36 @@ class MatchScorerTest {
         Result r = scorer.score(List.of(ing("판테놀", "Panthenol")), new Profile(null, List.of(), List.of(), List.of()));
         assertThat(r.score()).isNull();
     }
+
+    @Test
+    void fitsSplitGoodAndCautionForMyLettersAndKeepOrder() {
+        // OSNT: 도움 판테놀·병풀, 주의 향료(S)·변성알코올(O·S)
+        var fits = scorer.fits(List.of(ing("정제수", "Water"), ing("판테놀", "Panthenol"), ing("향료", "Parfum"),
+                ing("변성알코올", "Alcohol Denat.")), osnt());
+
+        assertThat(fits).extracting(MatchScorer.Fit::fit).containsExactly(
+                ProductDtos.IngredientFit.NEUTRAL, ProductDtos.IngredientFit.GOOD,
+                ProductDtos.IngredientFit.CAUTION, ProductDtos.IngredientFit.CAUTION);
+        assertThat(fits.get(1).reason()).isEqualTo("진정과 보습");
+        assertThat(fits.get(0).reason()).isNull();
+    }
+
+    @Test
+    void fitsUseReportAndRegisteredAlertsAndCautionBeatsGood() {
+        Profile p = new Profile("OSNT", List.of(new Recommended("Glycerin", "글리세린", 0.8)),
+                List.of(new Caution("synthetic_fragrance", "인공 향료")), List.of("판테놀"));
+        var fits = scorer.fits(List.of(ing("글리세린", "Glycerin"), ing("향료", "Fragrance"), ing("판테놀", "Panthenol")), p);
+
+        assertThat(fits.get(0).fit()).isEqualTo(ProductDtos.IngredientFit.GOOD);
+        assertThat(fits.get(0).reason()).isEqualTo("리포트 추천 성분");
+        assertThat(fits.get(1).fit()).isEqualTo(ProductDtos.IngredientFit.CAUTION);
+        assertThat(fits.get(2).fit()).isEqualTo(ProductDtos.IngredientFit.CAUTION); // 도움 성분이어도 등록한 주의 성분이면 주의
+        assertThat(fits.get(2).reason()).isEqualTo("등록한 주의 성분");
+    }
+
+    @Test
+    void fitsAreAllNeutralWithoutSkinType() {
+        var fits = scorer.fits(List.of(ing("판테놀", "Panthenol")), new Profile(null, List.of(), List.of(), List.of()));
+        assertThat(fits).extracting(MatchScorer.Fit::fit).containsExactly(ProductDtos.IngredientFit.NEUTRAL);
+    }
 }

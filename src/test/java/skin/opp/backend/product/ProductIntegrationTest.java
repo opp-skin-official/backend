@@ -154,6 +154,7 @@ class ProductIntegrationTest {
                 .andExpect(jsonPath("$.features[0]").value("저자극"))
                 .andExpect(jsonPath("$.keyIngredients.length()").value(2))
                 .andExpect(jsonPath("$.keyIngredients[0].inci").value("Camellia Sinensis Leaf Extract"))
+                .andExpect(jsonPath("$.keyIngredients[0].fit").value("NEUTRAL")) // 피부 유형이 없으면 모두 해당 없음
                 .andExpect(jsonPath("$.fullIngredients").value("정제수, 글리세린"));
         mvc.perform(get("/api/products/" + hidden).with(login(userId))).andExpect(status().isNotFound());
         mvc.perform(get("/api/products/999999").with(login(userId))).andExpect(status().isNotFound());

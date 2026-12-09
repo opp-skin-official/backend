@@ -44,7 +44,11 @@ public final class ProductDtos {
 
     public record ProductPage(List<ProductSummary> items, int page, boolean hasNext) {}
 
-    public record Ingredient(String nameKo, String inci) {}
+    /** 제품 상세 성분의 나와의 궁합: GOOD 잘 맞는 / CAUTION 잘 안 맞는 / NEUTRAL 해당 없음(피부 유형이 없어도 NEUTRAL) */
+    public enum IngredientFit { GOOD, CAUTION, NEUTRAL }
+
+    /** fit·reason은 내 피부 유형·리포트·등록한 주의 성분 기준. reason은 NEUTRAL이면 null */
+    public record Ingredient(String nameKo, String inci, IngredientFit fit, String reason) {}
 
     public record ProductDetail(
             long id, String brand, String name, Category category, String volume, int price,

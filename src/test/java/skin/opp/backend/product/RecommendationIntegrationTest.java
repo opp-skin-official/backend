@@ -224,4 +224,26 @@ class RecommendationIntegrationTest {
         assertThat(page1.path("hasNext").asBoolean()).isFalse();
         assertThat(page1.path("items").get(page1.path("items").size() - 1).path("id").asLong()).isEqualTo(harsh);
     }
+
+    @Test
+    void detailKeyIngredientsAreCappedAt15AndSplitByFit() throws Exception {
+        skinType("OSNT");
+        String[] many = new String[30];
+        for (int i = 0; i < many.length; i++) many[i] = "성분" + i + ":Filler " + i;
+        many[10] = "판테놀:Panthenol";
+        many[20] = "향료:Parfum";
+        long id = product("긴 성분 제품", true, many);
+
+        JsonNode items = json.readTree(mvc.perform(get("/api/products/" + id).with(login(userId)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).path("keyIngredients");
+
+        assertThat(items).hasSize(15);
+        // 잘 안 맞는 → 잘 맞는 → 나머지(앞쪽 성분) 순
+        assertThat(items.get(0).path("fit").asText()).isEqualTo("CAUTION");
+        assertThat(items.get(0).path("inci").asText()).isEqualTo("Parfum");
+        assertThat(items.get(1).path("fit").asText()).isEqualTo("GOOD");
+        assertThat(items.get(1).path("inci").asText()).isEqualTo("Panthenol");
+        assertThat(items.get(2).path("fit").asText()).isEqualTo("NEUTRAL");
+        assertThat(items.get(2).path("inci").asText()).isEqualTo("Filler 0");
+    }
 }
