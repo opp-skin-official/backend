@@ -226,7 +226,7 @@ class RecommendationIntegrationTest {
     }
 
     @Test
-    void detailKeyIngredientsAreCappedAt15AndSplitByFit() throws Exception {
+    void detailKeyIngredientsAreCappedPerGroupAndSplitByFit() throws Exception {
         skinType("OSNT");
         String[] many = new String[30];
         for (int i = 0; i < many.length; i++) many[i] = "성분" + i + ":Filler " + i;
@@ -237,7 +237,7 @@ class RecommendationIntegrationTest {
         JsonNode items = json.readTree(mvc.perform(get("/api/products/" + id).with(login(userId)))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).path("keyIngredients");
 
-        assertThat(items).hasSize(15);
+        assertThat(items).hasSize(10); // 주의 1 + 도움 1 + 그 외 최대 8
         // 잘 안 맞는 → 잘 맞는 → 나머지(앞쪽 성분) 순
         assertThat(items.get(0).path("fit").asText()).isEqualTo("CAUTION");
         assertThat(items.get(0).path("inci").asText()).isEqualTo("Parfum");
@@ -245,5 +245,14 @@ class RecommendationIntegrationTest {
         assertThat(items.get(1).path("inci").asText()).isEqualTo("Panthenol");
         assertThat(items.get(2).path("fit").asText()).isEqualTo("NEUTRAL");
         assertThat(items.get(2).path("inci").asText()).isEqualTo("Filler 0");
+        assertThat(items.get(9).path("inci").asText()).isEqualTo("Filler 7");
+    }
+
+    @Test
+    void detailFullIngredientsFallBackToAllRegisteredIngredients() throws Exception {
+        long id = product("전성분 없는 제품", true, "정제수:Water", "글리세린:Glycerin", "판테놀:Panthenol");
+
+        mvc.perform(get("/api/products/" + id).with(login(userId)))
+                .andExpect(jsonPath("$.fullIngredients").value("정제수, 글리세린, 판테놀"));
     }
 }

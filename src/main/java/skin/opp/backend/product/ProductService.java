@@ -30,8 +30,10 @@ public class ProductService {
     /** 이보다 큰 페이지 번호는 거절한다(오프셋 곱셈이 int를 넘지 않게) */
     static final int MAX_PAGE = 1000;
     static final int MAX_QUERY_LENGTH = 50;
-    /** 제품 상세 "주요 성분"에 보여 주는 최대 개수 */
-    static final int MAX_KEY_INGREDIENTS = 15;
+    /** 제품 상세 "주요 성분"에 구분(잘 안 맞는 / 잘 맞는 / 그 외)마다 보여 주는 최대 개수 */
+    static final int MAX_CAUTION_INGREDIENTS = 6;
+    static final int MAX_GOOD_INGREDIENTS = 8;
+    static final int MAX_NEUTRAL_INGREDIENTS = 8;
 
     /** 제품 카드 열 (:u = 사용자). 추천 서비스도 같이 쓴다. */
     static final String SUMMARY_COLUMNS = """
@@ -127,7 +129,7 @@ public class ProductService {
                         rs.getString("summary"), rs.getString("recommendation"),
                         strings(rs.getArray("skin_fits")).stream().map(SkinFit::valueOf).toList(),
                         strings(rs.getArray("features")),
-                        keyIngredients(userId, productId), rs.getString("full_ingredients"), rs.getString("image_url"),
+                        keyIngredients(userId, productId), fullIngredients(rs.getString("full_ingredients"), productId), rs.getString("image_url"),
                         rs.getBoolean("interested"), rs.getBoolean("owned")))
                 .optional()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "제품을 찾을 수 없어요."));
@@ -166,8 +168,8 @@ public class ProductService {
     }
 
     /**
-     * 주요 성분: 내 피부 유형·리포트·등록한 주의 성분과 맞춰 잘 안 맞는 성분 → 잘 맞는 성분 순으로 먼저 담고,
-     * 남는 자리는 제품의 앞쪽 성분으로 채워 최대 {@link #MAX_KEY_INGREDIENTS}개만 준다. 같은 구분 안에서는 성분 순서를 따른다.
+     * 주요 성분: 내 피부 유형·리포트·등록한 주의 성분과 맞춰 잘 안 맞는 성분(최대 6개) → 잘 맞는 성분(최대 8개) →
+     * 나머지는 제품의 앞쪽 성분(최대 8개) 순으로 준다. 같은 구분 안에서는 성분 순서를 따른다.
      */
     private List<Ingredient> keyIngredients(long userId, long productId) {
         List<MatchScorer.ProductIngredient> all = jdbc.sql(
@@ -176,13 +178,27 @@ public class ProductService {
                 .query((rs, n) -> new MatchScorer.ProductIngredient(rs.getString("name_ko"), rs.getString("inci"))).list();
         List<MatchScorer.Fit> fits = recommendations.fits(all, recommendations.profile(userId, null));
         List<Ingredient> out = new ArrayList<>();
-        for (IngredientFit want : List.of(IngredientFit.CAUTION, IngredientFit.GOOD, IngredientFit.NEUTRAL)) {
-            for (int i = 0; i < all.size() && out.size() < MAX_KEY_INGREDIENTS; i++) {
+        var limits = new java.util.LinkedHashMap<IngredientFit, Integer>();
+        limits.put(IngredientFit.CAUTION, MAX_CAUTION_INGREDIENTS);
+        limits.put(IngredientFit.GOOD, MAX_GOOD_INGREDIENTS);
+        limits.put(IngredientFit.NEUTRAL, MAX_NEUTRAL_INGREDIENTS);
+        limits.forEach((want, limit) -> {
+            int taken = 0;
+            for (int i = 0; i < all.size() && taken < limit; i++) {
                 if (fits.get(i).fit() != want) continue;
                 out.add(new Ingredient(all.get(i).nameKo(), all.get(i).inci(), want, fits.get(i).reason()));
+                taken++;
             }
-        }
+        });
         return out;
+    }
+
+    /** 전성분: 제품에 전성분 글이 없으면 등록된 성분을 순서대로 이어 준다(전성분을 눌렀을 때 전부 보이도록). */
+    private String fullIngredients(String text, long productId) {
+        if (text != null && !text.isBlank()) return text;
+        List<String> names = jdbc.sql("SELECT name_ko FROM product_ingredients WHERE product_id = :id ORDER BY sort_order")
+                .param("id", productId).query(String.class).list();
+        return names.isEmpty() ? null : String.join(", ", names);
     }
 
     static ProductSummary summary(ResultSet rs) throws SQLException {
